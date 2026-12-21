@@ -1,0 +1,50 @@
+name: Monitor
+on:
+  schedule:
+    - cron: "7,27,47 * * * *"  # GitHub spúšťa s oneskorením, preto jeden beh trvá hodiny a ďalší naň čaká v poradí
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Poslať skúšobnú správu na WhatsApp"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: monitor
+  # Ručné spustenie vystrieda bežiace, aby sa hneď použili nové tajné hodnoty a kód.
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+jobs:
+  kontrola:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      TZ: Europe/Bratislava
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        with:
+          path: data
+          key: archiv-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: archiv-
+      - name: Posledné zverejnené správy
+        run: |
+          mkdir -p data/web
+          if git fetch -q --depth 1 origin data; then git show FETCH_HEAD:spravy.json > data/web/spravy.json; fi
+      - name: Skúšobná správa
+        if: inputs.test
+        env:
+          WHATSAPP_TELEFON: ${{ secrets.WHATSAPP_TELEFON }}
+          WHATSAPP_KLUC: ${{ secrets.WHATSAPP_KLUC }}
+        run: python3 monitor.py --test
+      - name: Kontrola zdrojov
+        id: kontrola
+        env:
+          WHATSAPP_TELEFON: ${{ secrets.WHATSAPP_TELEFON }}
+          WHATSAPP_KLUC: ${{ secrets.WHATSAPP_KLUC }}
+        run: bash beh.sh 300
+      - uses: actions/cache/save@v6
+        if: always() && steps.kontrola.outcome != 'skipped'
+        with:
+          path: data
+          key: archiv-${{ github.run_id }}-${{ github.run_attempt }}

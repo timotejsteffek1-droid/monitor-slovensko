@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Monitor Slovensko</title>
+<style>
+:root{--bg:#f4f5f7;--plocha:#fff;--text:#1a2233;--tlm:#5d677a;--ciara:#dde1e8;--mod:#1d4f9c;--mod2:#e6eefa}
+@media(prefers-color-scheme:dark){:root{--bg:#12161e;--plocha:#1b212c;--text:#e7eaf0;--tlm:#9aa5b8;--ciara:#2d3645;--mod:#8db8f5;--mod2:#22324b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{max-width:820px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:24px;margin:0}#stav{color:var(--tlm);font-size:14px;margin:2px 0 18px}
+.filtre{position:sticky;top:0;background:var(--bg);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px;z-index:1}
+button,input,select{font:inherit;font-size:15px;color:inherit;background:var(--plocha);border:1px solid var(--ciara);border-radius:8px;padding:7px 12px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--mod2);border-color:var(--mod);color:var(--mod)}
+:focus-visible{outline:2px solid var(--mod);outline-offset:2px}input{flex:1;min-width:180px}select{max-width:230px}
+h2{font-size:15px;color:var(--tlm);margin:24px 0 8px;font-weight:600}
+article{background:var(--plocha);border:1px solid var(--ciara);border-radius:10px;padding:14px 16px;margin-bottom:10px;overflow-wrap:anywhere}
+.meta{font-size:14px;color:var(--tlm)}.kto{font-weight:650;color:var(--mod)}
+article a.t{display:block;color:inherit;font-weight:600;font-size:17px;line-height:1.35;text-decoration:none;margin:3px 0}a.t:hover{text-decoration:underline}
+blockquote{margin:8px 0 4px;padding-left:12px;border-left:3px solid var(--mod)}p{margin:4px 0 0;color:var(--tlm);font-size:15px}
+.dalsie{font-size:14px;margin-top:8px;color:var(--tlm)}.dalsie a{color:var(--mod)}.prazdne{padding:40px 0;text-align:center;color:var(--tlm)}
+</style></head><body><main>
+<h1>Monitor Slovensko</h1><div id="stav" role="status">Načítavam…</div>
+<div class="filtre"><button data-d="">Všetko</button><button data-d="vyrok">Výroky</button><button data-d="siete">Sociálne siete</button><button data-d="politika">Politika</button><button data-d="slovensko">Slovensko</button><button data-d="zahranicie">Zo zahraničia</button>
+<select id="strana" aria-label="Strana"><option value="">Všetky strany</option></select><select id="osoba" aria-label="Politik"><option value="">Všetci politici</option></select><input id="q" type="search" placeholder="Hľadať v archíve" aria-label="Hľadať v archíve"></div>
+<div id="zoznam"></div><p id="pozn" hidden>Zostavené automaticky z titulkov médií. Autor výroku môže byť určený nesprávne, vždy si overte pôvodný článok.</p></main>
+<script>
+const VEREJNE=false,ZIVE="";
+const $=s=>document.querySelector(s),N={vyrok:"Výrok",politika:"Politika",slovensko:"Slovensko",zahranicie:"Zo zahraničia"};
+let druh="",cislo=0,poslednyOtlacok="";
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const odkaz=(h,x,c)=>{const a=el("a",c,x);if(/^https?:\/\//.test(h))a.href=h;a.target="_blank";a.rel="noopener noreferrer";return a};
+const z=t=>new Date(t*1000),hod=t=>z(t).toLocaleTimeString("sk",{hour:"2-digit",minute:"2-digit"});
+const bezd=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+async function verejne(p){
+  const ber=async u=>{const o=await fetch(u);if(!o.ok)throw o.status;return o.json()};
+  // priamo z repozitára je to čerstvejšie než zverejnená kópia; tá je záloha
+  const v=(await Promise.allSettled([ZIVE&&ber(ZIVE),ber("spravy.json?"+Math.floor(Date.now()/60000))])).map(x=>x.value).filter(x=>x&&x.spravy);
+  if(!v.length)throw 0;const d=v.sort((a,b)=>b.posledna-a.posledna)[0],n={},ns={};
+  d.spravy.forEach(r=>{r.strany=r.strany||[];r.osoby.forEach(o=>n[o]=(n[o]||0)+1);r.strany.forEach(o=>ns[o]=(ns[o]||0)+1)});
+  const slova=bezd(p.get("q")).split(/\s+/).filter(Boolean),dr=p.get("druh"),o=p.get("osoba"),st=p.get("strana");
+  const spravy=d.spravy.filter(r=>(!dr||(dr==="siete"?["Telegram","Bluesky"].includes(r.zdroj):r.druh===dr))&&(!o||(dr==="vyrok"?r.recnici:r.osoby).includes(o))&&(!st||r.strany.includes(st))&&slova.every(s=>bezd([r.titulok,r.zdroj,...r.osoby,...r.strany].join(" ")).includes(s))).slice(0,300);
+  const zorad=x=>Object.entries(x).sort((a,b)=>b[1]-a[1]);
+  return{spravy,osoby:zorad(n),strany:zorad(ns),stav:{posledna:d.posledna,zdroje:{},whatsapp:"ok"}}}
+async function nacitaj(){
+  const moje=++cislo,p=new URLSearchParams({druh,strana:$("#strana").value,osoba:$("#osoba").value,q:$("#q").value});let d;
+  try{d=VEREJNE?await verejne(p):await(await fetch("/api?"+p)).json()}catch{$("#stav").textContent=VEREJNE?"Správy sa nepodarilo načítať.":"Aplikácia práve nebeží.";return}
+  if(moje!==cislo)return;
+  const zle=Object.entries(d.stav.zdroje).filter(x=>x[1]!="ok").map(x=>x[0].split(" | ")[0]);
+  $("#stav").textContent=(d.stav.posledna?"Aktualizované "+(VEREJNE?z(d.stav.posledna).toLocaleDateString("sk",{day:"numeric",month:"numeric"})+" ":"")+hod(d.stav.posledna):"Prvé načítanie…")+(zle.length?" · dočasne nedostupné: "+[...new Set(zle)].join(", "):"")+(d.stav.whatsapp&&d.stav.whatsapp!="ok"?" · "+d.stav.whatsapp:"");
+  document.querySelectorAll("[data-d]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.d===druh));
+  for(const[id,zoz]of[["#osoba",d.osoby],["#strana",d.strany||[]]]){const s=$(id),v=s.value;s.length=1;zoz.forEach(([m,n])=>s.add(new Option(`${m} (${n})`,m)));s.value=v}
+  const ot=p+JSON.stringify(d.spravy);if(ot===poslednyOtlacok)return;poslednyOtlacok=ot;
+  const von=document.createDocumentFragment();let den="";
+  for(const r of d.spravy){
+    const dd=z(r.cas).toLocaleDateString("sk",{weekday:"long",day:"numeric",month:"long"});
+    if(dd!==den){von.append(el("h2","",dd));den=dd}
+    const a=el("article"),m=el("div","meta");
+    m.append(el("span","kto",r.recnici.join(", ")||N[r.druh]),` · ${hod(r.cas)} · ${r.zdroj}`+(r.strany&&r.strany.length?` · ${r.strany.join(", ")}`:""));
+    a.append(m,odkaz(r.link,r.titulok,"t"));
+    if(r.citat&&!r.titulok.includes(r.citat))a.append(el("blockquote","","„"+r.citat+"“"));
+    else if(r.popis)a.append(el("p","",r.popis.length>280?r.popis.slice(0,280)+"…":r.popis));
+    if(r.dalsie.length){const x=el("div","dalsie","Píšu aj: ");r.dalsie.forEach((y,i)=>{if(i)x.append(", ");const o=odkaz(y.link,y.zdroj);o.title=y.titulok;x.append(o)});a.append(x)}
+    von.append(a)}
+  if(!d.spravy.length)von.append(el("div","prazdne","Nič sa nenašlo."));
+  $("#zoznam").replaceChildren(von)}
+document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{druh=b.dataset.d;nacitaj()});
+$("#osoba").onchange=$("#strana").onchange=nacitaj;let c;$("#q").oninput=()=>{clearTimeout(c);c=setTimeout(nacitaj,250)};
+$("#pozn").hidden=!VEREJNE;nacitaj();setInterval(nacitaj,VEREJNE?300000:30000);
+</script></body></html>
